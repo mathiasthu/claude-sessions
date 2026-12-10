@@ -337,6 +337,9 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 if store.busy { ProgressView().controlSize(.small) }
                 Text(store.status).lineLimit(1).foregroundStyle(.secondary)
+                Text("v" + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"))
+                    .foregroundStyle(.tertiary)
+                    .help("Updates install automatically from GitHub releases")
                 Spacer()
                 Toggle("Hide sessions already in both", isOn: $hideInBoth)
                 if hasSwitchScripts {
