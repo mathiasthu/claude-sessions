@@ -12,5 +12,10 @@
 - Ad-hoc signed and not notarized. First launch from a browser download needs right-click > Open.
 - `docs/screenshot.jpg` is made with fake data (`CLAUDE_SYNC_AS_ROOT=<fake tree>`). Never publish a screenshot of real sessions.
 
+## Verified (2026-12-10)
+- Signed self-update end to end: build-2 was installed on the maintainer's Desktop, a push produced build-3, and on relaunch the app downloaded it, checked the Ed25519 signature, swapped itself and restarted as 1.0.3 (see `~/Library/Logs/claude-sessions-update.log`).
+- Release signing: the private key is in the repo secret `RELEASE_SIGNING_KEY`, with a local copy in `.release-signing-key` (gitignored, mode 600). The public key is in `Updater.swift`. Losing the private key means installed apps can never update again.
+- Updates install silently, with no prompt. They check 15 seconds after launch, then every 4 hours.
+
 ## Not yet verified
 - A real copy between two live, signed-in profiles through the app. The `--only` path was only tested on a fake profile tree.
