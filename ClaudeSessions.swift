@@ -320,6 +320,34 @@ struct AccountPane: View {
     }
 }
 
+// MARK: - Update bar
+
+struct UpdateBar: View {
+    let version: String
+    @ObservedObject var store: Store
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundStyle(Color.accentColor)
+            Text("Update ready: Claude Sessions " + version)
+                .font(.callout.weight(.medium))
+            Spacer()
+            Button("Later") { store.updateReady = nil }
+            Button("Install and Restart") { install() }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.busy)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.1))
+    }
+
+    func install() {
+        Task { await Updater.shared.installPending() }
+    }
+}
+
 // MARK: - Window
 
 struct ContentView: View {
@@ -330,17 +358,7 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let v = store.updateReady {
-                HStack(spacing: 10) {
-                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
-                    Text("Update ready: Claude Sessions \(v)").font(.callout.weight(.medium))
-                    Spacer()
-                    Button("Later") { store.updateReady = nil }
-                    Button("Install and Restart") { Task { await Updater.shared.installPending() } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(store.busy)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(Color.accentColor.opacity(0.1))
+                UpdateBar(version: v, store: store)
             }
             HStack(spacing: 14) {
                 AccountPane(profile: .main, store: store, search: search, hideInBoth: hideInBoth, copy: request)
