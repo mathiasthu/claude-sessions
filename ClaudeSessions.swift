@@ -91,11 +91,13 @@ final class Store: ObservableObject {
     @Published var status = "Loading…"
     @Published var busy = false
     @Published var pendingCopy: Profile?
+    @Published var updateReady: String?
     @Published var autoSyncOn = !FileManager.default.fileExists(atPath: autoSyncOffFlag)
     private var timer: Timer?
 
     init() {
         Updater.shared.isBusy = { [weak self] in self?.busy ?? false }
+        Updater.shared.onUpdateReady = { [weak self] v in self?.updateReady = v }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
             Task { @MainActor in if self?.busy == false { self?.refresh(quiet: true) } }
@@ -327,6 +329,19 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let v = store.updateReady {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
+                    Text("Update ready: Claude Sessions \(v)").font(.callout.weight(.medium))
+                    Spacer()
+                    Button("Later") { store.updateReady = nil }
+                    Button("Install and Restart") { Task { await Updater.shared.installPending() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(store.busy)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Color.accentColor.opacity(0.1))
+            }
             HStack(spacing: 14) {
                 AccountPane(profile: .main, store: store, search: search, hideInBoth: hideInBoth, copy: request)
                 AccountPane(profile: .account2, store: store, search: search, hideInBoth: hideInBoth, copy: request)

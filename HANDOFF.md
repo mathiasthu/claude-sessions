@@ -15,7 +15,7 @@
 ## Verified (2026-12-10)
 - Signed self-update end to end: build-2 was installed on the maintainer's Desktop, a push produced build-3, and on relaunch the app downloaded it, checked the Ed25519 signature, swapped itself and restarted as 1.0.3 (see `~/Library/Logs/claude-sessions-update.log`).
 - Release signing: the private key is in the repo secret `RELEASE_SIGNING_KEY`, with a local copy in `.release-signing-key` (gitignored, mode 600). The public key is in `Updater.swift`. Losing the private key means installed apps can never update again.
-- Updates ask first (Install and Restart / Later) from 1.0.4 on. Later means it asks again at the next check: 15 seconds after launch, then every 4 hours.
+- Updates ask first from 1.0.6 on: a bar at the top of the window says "Update ready" with Install and Restart / Later. (1.0.4–1.0.5 used a modal alert, which froze the window, so it was replaced.) Later means it asks again at the next check: 15 seconds after launch, then every 4 hours.
 
 ## Not yet verified
 - A real copy between two live, signed-in profiles through the app. The `--only` path was only tested on a fake profile tree.

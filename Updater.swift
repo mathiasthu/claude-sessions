@@ -14,6 +14,9 @@ final class Updater: @unchecked Sendable {
 
     /// Set by the UI; the updater waits while a copy is running.
     @MainActor var isBusy: () -> Bool = { false }
+    /// Set by the UI; called with the version string when a verified update is ready.
+    @MainActor var onUpdateReady: (String) -> Void = { _ in }
+    private var pending: (app: URL, build: Int)?
 
     private let info = Bundle.main.infoDictionary ?? [:]
     private var currentBuild: Int { Int(info["CFBundleVersion"] as? String ?? "0") ?? 0 }
@@ -62,6 +65,10 @@ final class Updater: @unchecked Sendable {
             // tags look like build-42
             guard let latest = Int(rel.tag_name.replacingOccurrences(of: "build-", with: "")) else { return }
             guard latest > currentBuild else { return }
+            if let p = pending, p.build == latest {            // already downloaded: show the bar again
+                await MainActor.run { onUpdateReady("1.0.\(latest)") }
+                return
+            }
             guard let asset = rel.assets.first(where: { $0.name.hasSuffix(".zip") }) else { log("build \(latest): no zip"); return }
             if await MainActor.run(body: { isBusy() }) { log("build \(latest) available, app busy, later"); return }
             let sig = rel.assets.first(where: { $0.name == asset.name + ".sig" })?.browser_download_url
@@ -106,30 +113,30 @@ final class Updater: @unchecked Sendable {
             log("build \(build): codesign verify failed, skipped"); return
         }
 
-        // Ask first. "Later" means we ask again at the next check (next launch or in 4 h).
+        // Ask first: the window shows an "Update ready" bar; nothing changes until the user clicks Install.
         let version = newInfo["CFBundleShortVersionString"] as? String ?? "build \(build)"
-        let accepted = await MainActor.run { () -> Bool in
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = "Update available: Claude Sessions \(version)"
-            alert.informativeText = "It's downloaded and its signature checks out. Install now? Claude Sessions restarts (your Claude apps keep running)."
-            alert.addButton(withTitle: "Install and Restart")
-            alert.addButton(withTitle: "Later")
-            alert.icon = NSApp.applicationIconImage
-            return alert.runModal() == .alertFirstButtonReturn
+        pending = (newApp, build)
+        log("build \(build) ready, waiting for the user")
+        await MainActor.run { onUpdateReady(version) }
+    }
+
+    /// Called from the "Install and Restart" button.
+    func installPending() async {
+        guard let (newApp, build) = pending else { return }
+        let fm = FileManager.default
+        let appURL = Bundle.main.bundleURL
+        if await MainActor.run(body: { isBusy() }) { log("build \(build): app busy, not installing"); return }
+        do {
+            try fm.trashItem(at: appURL, resultingItemURL: nil)
+            try fm.moveItem(at: newApp, to: appURL)
+        } catch {
+            log("build \(build): install failed: \(error.localizedDescription)"); return
         }
-        guard accepted else { log("build \(build): user chose Later"); return }
-
-        // Swap: old bundle to the Trash (recoverable), new one into place.
-        if await MainActor.run(body: { isBusy() }) { log("build \(build): app became busy, later"); return }
-        try fm.trashItem(at: appURL, resultingItemURL: nil)
-        try fm.moveItem(at: newApp, to: appURL)
         log("installed build \(build), relaunching")
-
         let relaunch = Process()
         relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
         relaunch.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", appURL.path]
-        try relaunch.run()
+        try? relaunch.run()
         await MainActor.run { NSApp.terminate(nil) }
     }
 
