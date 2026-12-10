@@ -1,5 +1,5 @@
 // Self-updater: checks the latest GitHub release and, when it is newer than
-// this build, downloads it, verifies it, swaps the app bundle and relaunches.
+// this build, downloads and verifies it, asks the user, then swaps the app bundle and relaunches.
 // Local developer builds (CSDevBuild = true in Info.plist) never update.
 import AppKit
 import CryptoKit
@@ -105,6 +105,20 @@ final class Updater: @unchecked Sendable {
         guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path]) == 0 else {
             log("build \(build): codesign verify failed, skipped"); return
         }
+
+        // Ask first. "Later" means we ask again at the next check (next launch or in 4 h).
+        let version = newInfo["CFBundleShortVersionString"] as? String ?? "build \(build)"
+        let accepted = await MainActor.run { () -> Bool in
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Update available: Claude Sessions \(version)"
+            alert.informativeText = "It's downloaded and its signature checks out. Install now? Claude Sessions restarts (your Claude apps keep running)."
+            alert.addButton(withTitle: "Install and Restart")
+            alert.addButton(withTitle: "Later")
+            alert.icon = NSApp.applicationIconImage
+            return alert.runModal() == .alertFirstButtonReturn
+        }
+        guard accepted else { log("build \(build): user chose Later"); return }
 
         // Swap: old bundle to the Trash (recoverable), new one into place.
         if await MainActor.run(body: { isBusy() }) { log("build \(build): app became busy, later"); return }

@@ -30,7 +30,7 @@ If you run a second copy of the Claude desktop app with its own profile (for a s
 - **Copy only what you pick.** Click sessions, then press **Copy to Account 2** or **Copy to Main**.
 - **Plain status on each row.** "Also in Main" means the other account has it. "Changed since last copy" means this account has a newer version.
 - **Safe copying.** The receiving app has to be closed while its files change. If it's open, Claude Sessions asks first, quits it the normal way (like ⌘Q), copies, and opens it again. Each copy backs up the receiving profile to `~/.config-backups/claude-account-sync/` first.
-- **Updates itself.** Every push to `main` builds a new release. The app checks GitHub every few hours. It only installs a release signed with the project's Ed25519 key (the public key is built into the app), then replaces itself. The old version goes to the Trash.
+- **Updates itself.** Every push to `main` builds a new release. The app checks GitHub every few hours. It only installs a release signed with the project's Ed25519 key (the public key is built into the app), then asks whether to install it now or later. On yes it replaces itself and restarts. The old version goes to the Trash.
 
 ## Install
 
