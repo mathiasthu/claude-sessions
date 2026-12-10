@@ -1,0 +1,38 @@
+name: Release
+
+# Every push to main that touches the app builds it and publishes a release.
+# Installed copies pick the new release up by themselves (see Updater.swift).
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: BUILD_NUMBER=${{ github.run_number }} ./build.sh dist
+
+      - name: Zip
+        run: cd dist && ditto -c -k --keepParent "Claude Sessions.app" Claude-Sessions.zip
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          gh release create "build-${{ github.run_number }}" dist/Claude-Sessions.zip \
+            --title "Claude Sessions 1.0.${{ github.run_number }}" \
+            --notes "Built from $GITHUB_SHA. $COMMIT_MSG" \
+            --latest
