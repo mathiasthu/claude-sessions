@@ -8,6 +8,9 @@ final class Updater: @unchecked Sendable {
     static let shared = Updater()
     static let repo = "mathiasthu/claude-sessions"
     static let checkEvery: TimeInterval = 4 * 3600
+    /// Ed25519 public key; releases must carry Claude-Sessions.zip.sig made with the
+    /// matching private key (kept only in the repo's RELEASE_SIGNING_KEY secret).
+    static let releasePublicKey = "cT6LIxw5HwwRUVOyjoYx4J5YFXxD0X12R5scEUj2S94="
 
     /// Set by the UI; the updater waits while a copy is running.
     @MainActor var isBusy: () -> Bool = { false }
@@ -61,13 +64,14 @@ final class Updater: @unchecked Sendable {
             guard latest > currentBuild else { return }
             guard let asset = rel.assets.first(where: { $0.name.hasSuffix(".zip") }) else { log("build \(latest): no zip"); return }
             if await MainActor.run(body: { isBusy() }) { log("build \(latest) available, app busy, later"); return }
-            try await install(asset: asset, build: latest)
+            let sig = rel.assets.first(where: { $0.name == asset.name + ".sig" })?.browser_download_url
+            try await install(asset: asset, sigAssetURL: sig, build: latest)
         } catch {
             log("check failed: \(error.localizedDescription)")
         }
     }
 
-    private func install(asset: Release.Asset, build: Int) async throws {
+    private func install(asset: Release.Asset, sigAssetURL: URL?, build: Int) async throws {
         let fm = FileManager.default
         let appURL = Bundle.main.bundleURL
         let parent = appURL.deletingLastPathComponent()
@@ -78,10 +82,14 @@ final class Updater: @unchecked Sendable {
         log("downloading build \(build)")
         let (tmpZip, _) = try await URLSession.shared.download(from: asset.browser_download_url)
 
-        if let digest = asset.digest, digest.hasPrefix("sha256:") {
-            let hash = SHA256.hash(data: try Data(contentsOf: tmpZip)).map { String(format: "%02x", $0) }.joined()
-            guard "sha256:" + hash == digest else { log("build \(build): checksum mismatch, skipped"); return }
-        }
+        // Signature is required: no valid .sig, no update.
+        guard let sigAsset = sigAssetURL else { log("build \(build): no signature, skipped"); return }
+        let (sigData, _) = try await URLSession.shared.data(from: sigAsset)
+        guard let sig = Data(base64Encoded: String(decoding: sigData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)),
+              let pubRaw = Data(base64Encoded: Updater.releasePublicKey),
+              let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: pubRaw),
+              pub.isValidSignature(sig, for: try Data(contentsOf: tmpZip))
+        else { log("build \(build): signature invalid, skipped"); return }
 
         let work = fm.temporaryDirectory.appendingPathComponent("claude-sessions-update-\(build)")
         try? fm.removeItem(at: work)
@@ -94,10 +102,9 @@ final class Updater: @unchecked Sendable {
         guard newInfo["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
               Int(newInfo["CFBundleVersion"] as? String ?? "") == build
         else { log("build \(build): bundle id or version mismatch, skipped"); return }
-        guard run("/usr/bin/codesign", ["--verify", "--deep", newApp.path]) == 0 else {
+        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path]) == 0 else {
             log("build \(build): codesign verify failed, skipped"); return
         }
-        _ = run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", newApp.path])
 
         // Swap: old bundle to the Trash (recoverable), new one into place.
         if await MainActor.run(body: { isBusy() }) { log("build \(build): app became busy, later"); return }

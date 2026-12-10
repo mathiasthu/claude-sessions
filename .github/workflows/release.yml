@@ -27,12 +27,19 @@ jobs:
       - name: Zip
         run: cd dist && ditto -c -k --keepParent "Claude Sessions.app" Claude-Sessions.zip
 
+      - name: Sign
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "RELEASE_SIGNING_KEY secret is missing"; exit 1; }
+          swift scripts/sign.swift sign dist/Claude-Sessions.zip
+
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
-          gh release create "build-${{ github.run_number }}" dist/Claude-Sessions.zip \
+          gh release create "build-${{ github.run_number }}" dist/Claude-Sessions.zip dist/Claude-Sessions.zip.sig \
             --title "Claude Sessions 1.0.${{ github.run_number }}" \
             --notes "Built from $GITHUB_SHA. $COMMIT_MSG" \
             --latest
