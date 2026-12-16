@@ -48,7 +48,7 @@ from datetime import datetime
 HOME = os.path.expanduser("~")
 AS = os.environ.get("CLAUDE_SYNC_AS_ROOT") or os.path.join(HOME, "Library", "Application Support")
 PROFILES = {"main": os.path.join(AS, "Claude"), "account2": os.path.join(AS, "Claude-Account2")}
-APP = "/Applications/Claude.app"
+APP = os.environ.get("CLAUDE_SESSIONS_APP") or "/Applications/Claude.app"
 APP_BIN = APP + "/Contents/MacOS/Claude"
 BACKUP_ROOT = os.path.join(HOME, ".config-backups", "claude-account-sync")
 LOG = os.path.join(HOME, "Library", "Logs", "claude-account-sync.log")

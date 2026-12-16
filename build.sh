@@ -10,7 +10,7 @@ mkdir -p "$OUT"
 [ -e "$APP" ] && mv "$APP" "$(mktemp -d)/"   # move a previous build out of the way
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-swiftc -parse-as-library -O -o "$APP/Contents/MacOS/ClaudeSessions" ClaudeSessions.swift Updater.swift
+swiftc -parse-as-library -O -o "$APP/Contents/MacOS/ClaudeSessions" ClaudeSessions.swift ClaudeApp.swift Updater.swift
 cp Info.plist "$APP/Contents/Info.plist"
 cp scripts/claude-account-sync.py "$APP/Contents/Resources/claude-account-sync.py"
 

@@ -1,5 +1,13 @@
 # Handoff
 
+## Update both (2026-12-16)
+- A bar with an **Update both** button shows when a Claude update is downloaded, newer than the installed one, and its installer (ShipIt) is running and waiting. Code: `ClaudeApp.swift` (moved out of `ClaudeSessions.swift`, plus `updateClaude()`), bar: `ClaudeUpdateBar`.
+- It only reopens profiles that were open. If a profile doesn't quit within 60 s, or the install fails, the profiles it closed are reopened.
+- Detection reads `~/Library/Caches/com.anthropic.claudefordesktop.ShipIt/ShipItState.plist` (JSON despite its name). If Claude changes its updater, the bar simply stops showing.
+- Checked: `tests/run.sh` (fake app, 15 checks) and a click-through of the real window against fake apps. Detection also found the real waiting update (19.30245.0).
+- Not yet checked: a real Claude update through the button.
+- Building locally: Command Line Tools 27 lack the SwiftUI macro plugin, so use `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk ./build.sh` (and the same for `tests/run.sh`), or accept the Xcode licence and use Xcode.
+
 ## Current state (2026-12-10)
 - Public repo: github.com/mathiasthu/claude-sessions. Each push to `main` that touches code builds `build-<run_number>` with GitHub Actions and publishes `Claude-Sessions.zip` as the latest release.
 - Installed copies check `releases/latest` 15 seconds after launch and then every 4 hours (`Updater.swift`). A newer build is downloaded, checked (sha256 digest, bundle id, version, `codesign --verify`), swapped in (the old bundle goes to the Trash) and relaunched. The updater skips while a copy is running.

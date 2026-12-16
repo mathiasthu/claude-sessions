@@ -1,25 +1,16 @@
 // Claude Sessions: see both Claude desktop profiles' Code sessions side by side
 // and copy chosen sessions from one profile to the other.
 // The copying is done by the bundled claude-account-sync.py (--list / --only),
-// which backs up the target first. Build: ./build.sh
+// which backs up the target first. ClaudeApp.swift opens, quits and updates Claude itself.
+// Build: ./build.sh
 import SwiftUI
 import AppKit
 
-let home = FileManager.default.homeDirectoryForCurrentUser.path
 let syncScript = Bundle.main.path(forResource: "claude-account-sync", ofType: "py") ?? home + "/bin/claude-account-sync.py"
 let python = FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/python3") ? "/opt/homebrew/bin/python3" : "/usr/bin/python3"
-let appBin = "/Applications/Claude.app/Contents/MacOS/Claude"
-let account2Dir = home + "/Library/Application Support/Claude-Account2"
 let autoSyncOffFlag = home + "/.config/claude-account-sync/auto-sync-off"
 /// The "Auto-copy when switching" option only matters if the optional switch scripts are installed.
 let hasSwitchScripts = FileManager.default.fileExists(atPath: home + "/bin/claude-account2-switch.sh")
-
-enum Profile: String, CaseIterable, Identifiable {
-    case main, account2
-    var id: String { rawValue }
-    var name: String { self == .main ? "Main" : "Account 2" }
-    var other: Profile { self == .main ? .account2 : .main }
-}
 
 struct Session: Codable, Identifiable, Hashable {
     let id: String
@@ -38,51 +29,6 @@ struct Listing: Codable {
     let profiles: [String: [Session]]
 }
 
-@discardableResult
-func run(_ exe: String, _ args: [String]) -> (Int32, String) {
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: exe)
-    p.arguments = args
-    let out = Pipe()
-    p.standardOutput = out
-    p.standardError = out
-    do { try p.run() } catch { return (-1, "\(error)") }
-    let data = out.fileHandleForReading.readDataToEndOfFile()
-    p.waitUntilExit()
-    return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
-}
-
-/// pid of the main Claude process of a profile (not its helper processes).
-func pid(of profile: Profile) -> pid_t? {
-    let (_, out) = run("/bin/ps", ["-axo", "pid=,command="])
-    for line in out.split(separator: "\n") {
-        let t = line.trimmingCharacters(in: .whitespaces)
-        guard let sp = t.firstIndex(of: " "), let n = Int32(t[..<sp]) else { continue }
-        let cmd = t[sp...].trimmingCharacters(in: .whitespaces)
-        guard cmd.hasPrefix(appBin), !cmd.contains("--type=") else { continue }
-        let isA2 = cmd.contains("--user-data-dir=" + account2Dir)
-        if (profile == .account2) == isA2 && (profile == .account2 || !cmd.contains("--user-data-dir=")) { return n }
-    }
-    return nil
-}
-
-func openApp(_ profile: Profile) {
-    var args = ["-n", "-a", "/Applications/Claude.app"]
-    if profile == .account2 { args += ["--args", "--user-data-dir=" + account2Dir] }
-    run("/usr/bin/open", args)
-}
-
-/// Ask the app to quit like Cmd+Q. Returns true once it is gone (waits up to 60 s).
-func quitApp(_ profile: Profile) -> Bool {
-    guard let p = pid(of: profile) else { return true }
-    DispatchQueue.main.sync { _ = NSRunningApplication(processIdentifier: p)?.terminate() }
-    for _ in 0..<120 {
-        Thread.sleep(forTimeInterval: 0.5)
-        if pid(of: profile) == nil { Thread.sleep(forTimeInterval: 2); return true }
-    }
-    return false
-}
-
 @MainActor
 final class Store: ObservableObject {
     @Published var sessions: [Profile: [Session]] = [:]
@@ -92,6 +38,7 @@ final class Store: ObservableObject {
     @Published var busy = false
     @Published var pendingCopy: Profile?
     @Published var updateReady: String?
+    @Published var claudeUpdate: String?   // a Claude update waiting for both profiles to close
     @Published var autoSyncOn = !FileManager.default.fileExists(atPath: autoSyncOffFlag)
     private var timer: Timer?
 
@@ -108,7 +55,9 @@ final class Store: ObservableObject {
         Task.detached {
             let (code, out) = run(python, [syncScript, "--list"])
             let listing = try? JSONDecoder().decode(Listing.self, from: Data(out.utf8))
+            let waiting = waitingClaudeUpdate()
             await MainActor.run {
+                self.claudeUpdate = waiting
                 guard code == 0, let l = listing else {
                     self.status = "Could not read sessions: \(out.prefix(200))"; return
                 }
@@ -136,6 +85,29 @@ final class Store: ObservableObject {
         Task.detached {
             if isRunning { _ = quitApp(p) } else { openApp(p); try? await Task.sleep(for: .seconds(3)) }
             await MainActor.run { self.busy = false; self.refresh() }
+        }
+    }
+
+    func updateBoth() {
+        busy = true
+        Task.detached {
+            let result = updateClaude { step in Task { @MainActor in self.status = step } }
+            await MainActor.run {
+                self.busy = false
+                switch result {
+                case .installed(let v, let missing) where missing.isEmpty:
+                    self.status = "Claude updated to \(v)"
+                case .installed(let v, let missing):
+                    self.status = "Claude updated to \(v), but \(missing.map(\.name).joined(separator: " and ")) did not reopen. Press Open."
+                case .nothingWaiting:
+                    self.status = "No Claude update is waiting"
+                case .didNotQuit(let p):
+                    self.status = "\(p.name) did not quit within 60 s. Nothing updated."
+                case .notInstalled:
+                    self.status = "The Claude update did not install"
+                }
+                self.refresh(quiet: true)
+            }
         }
     }
 
@@ -348,6 +320,37 @@ struct UpdateBar: View {
     }
 }
 
+// MARK: - Claude update bar
+
+/// Shown while a Claude update is stuck waiting for both profiles to close.
+struct ClaudeUpdateBar: View {
+    let version: String
+    @ObservedObject var store: Store
+    @State private var confirming = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .foregroundStyle(Color.accentColor)
+            Text("Update ready: Claude " + version)
+                .font(.callout.weight(.medium))
+            Spacer()
+            Button("Update both") { confirming = true }
+                .buttonStyle(.borderedProminent)
+                .disabled(store.busy)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.1))
+        .alert("Close Claude to update?", isPresented: $confirming) {
+            Button("Close, update, reopen") { store.updateBoth() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Main and Account 2 will close, Claude \(version) installs, and whichever was open comes back. Anything running in them stops.")
+        }
+    }
+}
+
 // MARK: - Window
 
 struct ContentView: View {
@@ -359,6 +362,9 @@ struct ContentView: View {
         VStack(spacing: 0) {
             if let v = store.updateReady {
                 UpdateBar(version: v, store: store)
+            }
+            if let v = store.claudeUpdate {
+                ClaudeUpdateBar(version: v, store: store)
             }
             HStack(spacing: 14) {
                 AccountPane(profile: .main, store: store, search: search, hideInBoth: hideInBoth, copy: request)

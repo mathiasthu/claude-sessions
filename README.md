@@ -30,6 +30,7 @@ If you run a second copy of the Claude desktop app with its own profile (for a s
 - **Copy only what you pick.** Click sessions, then press **Copy to Account 2** or **Copy to Main**.
 - **Plain status on each row.** "Also in Main" means the other account has it. "Changed since last copy" means this account has a newer version.
 - **Safe copying.** The receiving app has to be closed while its files change. If it's open, Claude Sessions asks first, quits it the normal way (like ⌘Q), copies, and opens it again. Each copy backs up the receiving profile to `~/.config-backups/claude-account-sync/` first.
+- **Update both.** Both accounts run from the same Claude.app, and Claude can only install an update when every copy of it is closed. With two open, the update gets stuck, and an account that closed itself to update stays closed. When that happens, a bar at the top offers **Update both**: it asks first, quits both, waits for Claude's own installer, and reopens the ones that were open.
 - **Updates itself.** Every push to `main` builds a new release. The app checks GitHub every few hours. It only installs a release signed with the project's Ed25519 key (the public key is built into the app), then asks whether to install it now or later. On yes it replaces itself and restarts. The old version goes to the Trash.
 
 ## Install
@@ -83,6 +84,8 @@ open "dist/Claude Sessions.app"
 ```
 
 `BUILD_NUMBER=42 ./build.sh` makes a release build (version 1.0.42). That's what [the release workflow](.github/workflows/release.yml) runs on every push to `main`. The app icon is drawn in code by [`icon/make-icon.swift`](icon/make-icon.swift).
+
+To test "Update both" without touching your real Claude, run `tests/run.sh`. It uses a fake Claude app, fake profiles and a fake installer.
 
 ## Notes
 
