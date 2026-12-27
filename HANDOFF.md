@@ -17,8 +17,10 @@
 ## Gotchas
 - The release workflow ignores pushes that only change `*.md`, `docs/**` or `LICENSE`.
 - The app must sit in a writable folder or it can't replace itself. It logs this and carries on.
-- Ad-hoc signed and not notarized. First launch from a browser download needs right-click > Open.
-- `docs/screenshot.jpg` is made with fake data (`CLAUDE_SYNC_AS_ROOT=<fake tree>`). Never publish a screenshot of real sessions.
+- Ad-hoc signed and not notarized. First launch from a browser download: System Settings > Privacy & Security > Open Anyway (macOS 15 and later), right-click > Open on macOS 14. The steps follow Apple's notice and haven't been tried with this app.
+- The release is built for Apple silicon only (`lipo -archs` on 1.0.9 says arm64).
+- `docs/window-light.png` and `docs/window-dark.png` (README, 2026-12-27) show the real window with invented sessions, rendered off-screen from a scratch copy of the code. The version in the corner (1.0.9) is part of the picture. `docs/screenshot.jpg` is the old picture and no longer used. Never publish a screenshot of real sessions.
+- Keep README pictures under `docs/`: a push that touches any other kind of file builds a release.
 
 ## Verified (2026-12-10)
 - Signed self-update end to end: build-2 was installed on the maintainer's Desktop, a push produced build-3, and on relaunch the app downloaded it, checked the Ed25519 signature, swapped itself and restarted as 1.0.3 (see `~/Library/Logs/claude-sessions-update.log`).
